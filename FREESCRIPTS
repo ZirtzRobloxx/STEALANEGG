@@ -1,0 +1,557 @@
+-- ==========================================================
+-- CUSTOM GUI: ZHUB (FULL FEATURED + PROFILE HEADER)
+-- ==========================================================
+
+local CoreGui = game:GetService("CoreGui")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+
+-- Hapus GUI lama jika sudah ada
+if CoreGui:FindFirstChild("ZHUB_Screen") then
+    CoreGui.ZHUB_Screen:Destroy()
+end
+
+-- ScreenGui Utama
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "ZHUB_Screen"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = CoreGui
+
+-- State Global
+local GodModeActive = false
+local GodModeConnection
+local AutoEvadeGuards = false   -- Toggle Event Guard (Default OFF)
+local AutoSF_Eggs = false        -- Toggle Event Eggs (Default OFF)
+local AutoBack_Guards = false    -- Toggle Event Return Pos (Default OFF)
+local lastPositionBeforeTween = nil
+
+-- Tween States
+local tweenSpeed = 100
+local activeTween = nil
+local isTweening = false
+
+-- Helper Remote
+local function getRemote(name)
+    local shared = ReplicatedStorage:FindFirstChild("Shared")
+    if shared then
+        local pkg = shared:FindFirstChild("Packages")
+        local net = pkg and pkg:FindFirstChild("Network")
+        return net and net:FindFirstChild(name)
+    else
+        local pkg = ReplicatedStorage:FindFirstChild("Packages")
+        local net = pkg and pkg:FindFirstChild("Network")
+        return net and net:FindFirstChild(name)
+    end
+end
+
+-- Helper Make Draggable
+local function makeDraggable(guiObject)
+    local dragging, dragInput, dragStart, startPos
+    guiObject.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = guiObject.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then dragging = false end
+            end)
+        end
+    end)
+    guiObject.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
+        end
+    end)
+    UserInputService.InputChanged:Connect(function(input)
+        if input == dragInput and dragging then
+            local delta = input.Position - dragStart
+            guiObject.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+        end
+    end)
+end
+
+-- ==========================================================
+-- FLOATING CIRCLE BUTTONS (TWEEN BUTTONS)
+-- ==========================================================
+local SafeZoneCircle = Instance.new("TextButton")
+SafeZoneCircle.Name = "SafeZoneCircle"
+SafeZoneCircle.Size = UDim2.new(0, 45, 0, 45)
+SafeZoneCircle.Position = UDim2.new(1, -60, 0.4, 0)
+SafeZoneCircle.BackgroundColor3 = Color3.fromRGB(0, 150, 255)
+SafeZoneCircle.Text = "SZ"
+SafeZoneCircle.TextColor3 = Color3.fromRGB(255, 255, 255)
+SafeZoneCircle.Font = Enum.Font.SourceSansBold
+SafeZoneCircle.TextSize = 16
+SafeZoneCircle.Visible = false
+SafeZoneCircle.Parent = ScreenGui
+
+local szCorner = Instance.new("UICorner")
+szCorner.CornerRadius = UDim.new(1, 0)
+szCorner.Parent = SafeZoneCircle
+
+local szStroke = Instance.new("UIStroke")
+szStroke.Thickness = 2
+szStroke.Color = Color3.fromRGB(255, 255, 255)
+szStroke.Parent = SafeZoneCircle
+
+makeDraggable(SafeZoneCircle)
+
+local CosmicCircle = Instance.new("TextButton")
+CosmicCircle.Name = "CosmicCircle"
+CosmicCircle.Size = UDim2.new(0, 45, 0, 45)
+CosmicCircle.Position = UDim2.new(1, -60, 0.5, 0)
+CosmicCircle.BackgroundColor3 = Color3.fromRGB(150, 0, 255)
+CosmicCircle.Text = "CS"
+CosmicCircle.TextColor3 = Color3.fromRGB(255, 255, 255)
+CosmicCircle.Font = Enum.Font.SourceSansBold
+CosmicCircle.TextSize = 16
+CosmicCircle.Visible = false
+CosmicCircle.Parent = ScreenGui
+
+local csCorner = Instance.new("UICorner")
+csCorner.CornerRadius = UDim.new(1, 0)
+csCorner.Parent = CosmicCircle
+
+local csStroke = Instance.new("UIStroke")
+csStroke.Thickness = 2
+csStroke.Color = Color3.fromRGB(255, 255, 255)
+csStroke.Parent = CosmicCircle
+
+makeDraggable(CosmicCircle)
+
+-- ==========================================================
+-- TWEEN LOGIC FUNCTION (TOGGLE START & STOP)
+-- ==========================================================
+local function stopTween()
+    if activeTween then
+        activeTween:Cancel()
+        activeTween = nil
+    end
+    isTweening = false
+end
+
+local function startTween(targetCFrame)
+    local char = LocalPlayer.Character
+    if not char then return end
+    local hrp = char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+
+    -- Simpan posisi awal sebelum melakukan tween
+    lastPositionBeforeTween = hrp.CFrame
+
+    -- Kalo dipencet lagi saat sedang tweening -> STOP
+    if isTweening then
+        stopTween()
+        return
+    end
+
+    isTweening = true
+    local distance = (hrp.Position - targetCFrame.Position).Magnitude
+    local timeToTravel = distance / tweenSpeed
+
+    local tweenInfo = TweenInfo.new(timeToTravel, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
+    hrp.AssemblyLinearVelocity = Vector3.zero
+
+    activeTween = TweenService:Create(hrp, tweenInfo, {CFrame = targetCFrame})
+    activeTween:Play()
+
+    activeTween.Completed:Connect(function()
+        if hrp then hrp.AssemblyLinearVelocity = Vector3.zero end
+        isTweening = false
+        activeTween = nil
+    end)
+end
+
+SafeZoneCircle.MouseButton1Click:Connect(function()
+    startTween(CFrame.new(533.785, 70.316, -365.688))
+end)
+
+CosmicCircle.MouseButton1Click:Connect(function()
+    startTween(CFrame.new(3395.505, 70.316, -333.484))
+end)
+
+-- ==========================================================
+-- AUTO EVENT LISTENERS
+-- ==========================================================
+task.spawn(function()
+    local network = ReplicatedStorage:WaitForChild("Network", 5) or ReplicatedStorage:WaitForChild("Packages", 5):WaitForChild("Network", 5)
+    if network then
+        -- 1. Guards WakeUp Event
+        local wakeUpRemote = network:FindFirstChild("Guards: WakeUp")
+        if wakeUpRemote then
+            wakeUpRemote.OnClientEvent:Connect(function()
+                if AutoEvadeGuards then
+                    startTween(CFrame.new(533.785, 70.316, -365.688))
+                end
+            end)
+        end
+
+        -- 2. Eggs Runtime Owner Event
+        local eggsRemote = network:FindFirstChild("Eggs: RuntimeOwnerUpdated")
+        if eggsRemote then
+            eggsRemote.OnClientEvent:Connect(function()
+                if AutoSF_Eggs then
+                    startTween(CFrame.new(533.785, 70.316, -365.688))
+                end
+            end)
+        end
+
+        -- 3. Guards SpeedHitOffer Event (Return to Original Position)
+        local speedHitRemote = network:FindFirstChild("Guards: SpeedHitOffer")
+        if speedHitRemote then
+            speedHitRemote.OnClientEvent:Connect(function()
+                if AutoBack_Guards and lastPositionBeforeTween then
+                    startTween(lastPositionBeforeTween)
+                end
+            end)
+        end
+    end
+end)
+
+-- ==========================================================
+-- TOGGLE MAIN HUD BUTTON
+-- ==========================================================
+local ToggleButton = Instance.new("TextButton")
+ToggleButton.Name = "ToggleHUD"
+ToggleButton.Size = UDim2.new(0, 100, 0, 30)
+ToggleButton.Position = UDim2.new(1, -110, 0, 10)
+ToggleButton.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+ToggleButton.Text = "ZHUB"
+ToggleButton.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleButton.Font = Enum.Font.SourceSansBold
+ToggleButton.TextSize = 14
+ToggleButton.Parent = ScreenGui
+
+local toggleCorner = Instance.new("UICorner")
+toggleCorner.CornerRadius = UDim.new(0, 6)
+toggleCorner.Parent = ToggleButton
+
+-- ==========================================================
+-- MAIN FRAME
+-- ==========================================================
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 480, 0, 410)
+MainFrame.Position = UDim2.new(0.5, -240, 0.5, -205)
+MainFrame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+MainFrame.BorderSizePixel = 0
+MainFrame.ClipsDescendants = true
+MainFrame.Parent = ScreenGui
+
+local mainCorner = Instance.new("UICorner")
+mainCorner.CornerRadius = UDim.new(0, 8)
+mainCorner.Parent = MainFrame
+
+local mainStroke = Instance.new("UIStroke")
+mainStroke.Thickness = 1.5
+mainStroke.Color = Color3.fromRGB(50, 50, 50)
+mainStroke.Parent = MainFrame
+
+makeDraggable(MainFrame)
+
+ToggleButton.MouseButton1Click:Connect(function()
+    MainFrame.Visible = not MainFrame.Visible
+end)
+
+-- ==========================================================
+-- HEADER PROFILE SECTION
+-- ==========================================================
+local ProfileHeader = Instance.new("Frame")
+ProfileHeader.Name = "ProfileHeader"
+ProfileHeader.Size = UDim2.new(1, 0, 0, 65)
+ProfileHeader.Position = UDim2.new(0, 0, 0, 0)
+ProfileHeader.BackgroundColor3 = Color3.fromRGB(15, 15, 15)
+ProfileHeader.BackgroundTransparency = 0.2
+ProfileHeader.ZIndex = 4
+ProfileHeader.Parent = MainFrame
+
+local UICorner_Head = Instance.new("UICorner")
+UICorner_Head.CornerRadius = UDim.new(0, 8)
+UICorner_Head.Parent = ProfileHeader
+
+-- Foto Profil Bulat
+local ProfilePic = Instance.new("ImageLabel")
+ProfilePic.Name = "ProfilePic"
+ProfilePic.Size = UDim2.new(0, 45, 0, 45)
+ProfilePic.Position = UDim2.new(0, 10, 0, 10)
+ProfilePic.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+ProfilePic.Image = Players:GetUserThumbnailAsync(LocalPlayer.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size100x100)
+ProfilePic.ZIndex = 5
+ProfilePic.Parent = ProfileHeader
+
+local UICorner_Pic = Instance.new("UICorner")
+UICorner_Pic.CornerRadius = UDim.new(1, 0)
+UICorner_Pic.Parent = ProfilePic
+
+local ProfileStroke = Instance.new("UIStroke")
+ProfileStroke.Thickness = 1.5
+ProfileStroke.Color = Color3.fromRGB(255, 255, 255)
+ProfileStroke.Parent = ProfilePic
+
+-- Nama Owner dengan Efek Rainbow
+local NameLabel = Instance.new("TextLabel")
+NameLabel.Name = "OwnerName"
+NameLabel.Size = UDim2.new(0, 250, 0, 22)
+NameLabel.Position = UDim2.new(0, 65, 0, 10)
+NameLabel.BackgroundTransparency = 1
+NameLabel.Text = "MuhammadNabiKu02"
+NameLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+NameLabel.Font = Enum.Font.SourceSansBold
+NameLabel.TextSize = 18
+NameLabel.TextXAlignment = Enum.TextXAlignment.Left
+NameLabel.ZIndex = 5
+NameLabel.Parent = ProfileHeader
+
+-- Deskripsi "BUAT ABANGGG"
+local DescLabel = Instance.new("TextLabel")
+DescLabel.Name = "Description"
+DescLabel.Size = UDim2.new(0, 250, 0, 18)
+DescLabel.Position = UDim2.new(0, 65, 0, 32)
+DescLabel.BackgroundTransparency = 1
+DescLabel.Text = "BUAT ABANGGG"
+DescLabel.TextColor3 = Color3.fromRGB(200, 200, 200)
+DescLabel.Font = Enum.Font.SourceSansItalic
+DescLabel.TextSize = 13
+DescLabel.TextXAlignment = Enum.TextXAlignment.Left
+DescLabel.ZIndex = 5
+DescLabel.Parent = ProfileHeader
+
+-- SubLabel Tambahan Kanan
+local SubLabel = Instance.new("TextLabel")
+SubLabel.Size = UDim2.new(0, 120, 0, 65)
+SubLabel.Position = UDim2.new(1, -130, 0, 0)
+SubLabel.BackgroundTransparency = 1
+SubLabel.Text = "ZHUB"
+SubLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+SubLabel.Font = Enum.Font.SourceSansBold
+SubLabel.TextSize = 20
+SubLabel.TextXAlignment = Enum.TextXAlignment.Right
+SubLabel.ZIndex = 5
+SubLabel.Parent = ProfileHeader
+
+-- Loop Warna Pelangi (Rainbow Loop)
+task.spawn(function()
+    while task.wait(0.03) do
+        local rainbowColor = Color3.fromHSV(tick() % 3 / 3, 0.8, 1)
+        NameLabel.TextColor3 = rainbowColor
+        ProfileStroke.Color = rainbowColor
+    end
+end)
+
+-- Scrolling Frame Container
+local Container = Instance.new("ScrollingFrame")
+Container.Size = UDim2.new(1, -20, 1, -75)
+Container.Position = UDim2.new(0, 10, 0, 70)
+Container.BackgroundTransparency = 1
+Container.BorderSizePixel = 0
+Container.ScrollBarThickness = 4
+Container.CanvasSize = UDim2.new(0, 0, 0, 600)
+Container.ZIndex = 4
+Container.Parent = MainFrame
+
+local layout = Instance.new("UIListLayout")
+layout.Padding = UDim.new(0, 6)
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+layout.Parent = Container
+
+-- ==========================================================
+-- UI GENERATOR FUNCTIONS
+-- ==========================================================
+local function CreateButton(name, callback)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(1, -10, 0, 32)
+    btn.BackgroundColor3 = Color3.fromRGB(25, 25, 25)
+    btn.BackgroundTransparency = 0.35
+    btn.Text = name
+    btn.TextColor3 = Color3.fromRGB(240, 240, 240)
+    btn.Font = Enum.Font.SourceSansSemibold
+    btn.TextSize = 14
+    btn.ZIndex = 5
+    btn.Parent = Container
+    
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 4)
+    c.Parent = btn
+    btn.MouseButton1Click:Connect(callback)
+    return btn
+end
+
+local function CreateToggle(name, default, callback)
+    local state = default
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, -10, 0, 32)
+    frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+    frame.BackgroundTransparency = 0.35
+    frame.ZIndex = 5
+    frame.Parent = Container
+    
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 4)
+    c.Parent = frame
+    
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(0.7, 0, 1, 0)
+    label.Position = UDim2.new(0, 10, 0, 0)
+    label.BackgroundTransparency = 1
+    label.Text = name
+    label.TextColor3 = Color3.fromRGB(230, 230, 230)
+    label.Font = Enum.Font.SourceSans
+    label.TextSize = 14
+    label.TextXAlignment = Enum.TextXAlignment.Left
+    label.ZIndex = 6
+    label.Parent = frame
+    
+    local tBtn = Instance.new("TextButton")
+    tBtn.Size = UDim2.new(0, 45, 0, 20)
+    tBtn.Position = UDim2.new(1, -55, 0.5, -10)
+    tBtn.BackgroundColor3 = state and Color3.fromRGB(0, 150, 255) or Color3.fromRGB(70, 70, 70)
+    tBtn.Text = state and "ON" or "OFF"
+    tBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    tBtn.Font = Enum.Font.SourceSansBold
+    tBtn.TextSize = 11
+    tBtn.ZIndex = 6
+    tBtn.Parent = frame
+    
+    local tc = Instance.new("UICorner")
+    tc.CornerRadius = UDim.new(0, 4)
+    tc.Parent = tBtn
+    
+    tBtn.MouseButton1Click:Connect(function()
+        state = not state
+        tBtn.Text = state and "ON" or "OFF"
+        tBtn.BackgroundColor3 = state and Color3.fromRGB(0, 150, 255) or Color3.fromRGB(70, 70, 70)
+        callback(state)
+    end)
+    return frame
+end
+
+local function CreateInput(placeholder, defaultVal, callback)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(1, -10, 0, 32)
+    frame.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+    frame.BackgroundTransparency = 0.35
+    frame.ZIndex = 5
+    frame.Parent = Container
+    
+    local c = Instance.new("UICorner")
+    c.CornerRadius = UDim.new(0, 4)
+    c.Parent = frame
+    
+    local box = Instance.new("TextBox")
+    box.Size = UDim2.new(1, -20, 1, 0)
+    box.Position = UDim2.new(0, 10, 0, 0)
+    box.BackgroundTransparency = 1
+    box.PlaceholderText = placeholder
+    box.Text = tostring(defaultVal)
+    box.TextColor3 = Color3.fromRGB(255, 255, 255)
+    box.Font = Enum.Font.SourceSans
+    box.TextSize = 14
+    box.TextXAlignment = Enum.TextXAlignment.Left
+    box.ZIndex = 6
+    box.Parent = frame
+    
+    box.FocusLost:Connect(function()
+        callback(box.Text)
+    end)
+end
+
+-- ==========================================================
+-- MENU ITEMS & FEATURES
+-- ==========================================================
+
+-- AUTO EVENT TOGGLES (Default Semua OFF)
+CreateToggle("Auto Evade Guard to SafeZone (WakeUp)", false, function(Value)
+    AutoEvadeGuards = Value
+end)
+
+CreateToggle("Auto Tween to SF (Eggs RuntimeOwner)", false, function(Value)
+    AutoSF_Eggs = Value
+end)
+
+CreateToggle("Auto Return to Pos (Guards SpeedHitOffer)", false, function(Value)
+    AutoBack_Guards = Value
+end)
+
+-- SPEED INPUT
+CreateInput("Set Tween Speed (1-500)", 100, function(val)
+    local num = tonumber(val)
+    if num then
+        tweenSpeed = math.clamp(num, 1, 500)
+    end
+end)
+
+-- TWEEN BUTTONS (Bisa dipencet lagi untuk STOP)
+CreateButton("Tween To Safe Zone (Toggle)", function()
+    startTween(CFrame.new(533.785, 70.316, -365.688))
+end)
+
+CreateButton("Tween To Cosmic (Toggle)", function()
+    startTween(CFrame.new(3395.505, 70.316, -333.484))
+end)
+
+CreateButton("STOP TWEEN", function()
+    stopTween()
+end)
+
+-- FLOATING BUTTON TOGGLES
+CreateToggle("Show Circle Safe Zone Button", false, function(Value)
+    SafeZoneCircle.Visible = Value
+end)
+
+CreateToggle("Show Circle Cosmic Button", false, function(Value)
+    CosmicCircle.Visible = Value
+end)
+
+-- UNIVERSAL GOD MODE (0 HP, Anti-Respawn)
+CreateToggle("Universal God Mode (0 HP Anti-Die)", false, function(Value)
+    GodModeActive = Value
+    
+    local function applyGodMode(character)
+        if not character or not GodModeActive then return end
+        local humanoid = character:WaitForChild("Humanoid", 5)
+        local rootPart = character:WaitForChild("HumanoidRootPart", 5)
+        
+        if not humanoid or not rootPart then return end
+        
+        humanoid:SetStateEnabled(Enum.HumanoidStateType.Dead, false)
+        humanoid:SetStateEnabled(Enum.HumanoidStateType.FallingDown, false)
+        humanoid:SetStateEnabled(Enum.HumanoidStateType.Ragdoll, false)
+        
+        humanoid.BreakJointsOnDeath = false
+        humanoid.Health = 0
+        
+        if GodModeConnection then GodModeConnection:Disconnect() end
+        
+        GodModeConnection = RunService.Heartbeat:Connect(function()
+            if not GodModeActive or not character or not character.Parent then
+                if GodModeConnection then GodModeConnection:Disconnect() end
+                return
+            end
+            
+            if humanoid.Health > 0 then
+                humanoid.Health = 0
+            end
+            
+            if rootPart.AssemblyLinearVelocity.Y < -50 then
+                rootPart.AssemblyLinearVelocity = Vector3.new(rootPart.AssemblyLinearVelocity.X, 0, rootPart.AssemblyLinearVelocity.Z)
+            end
+        end)
+    end
+
+    if GodModeActive then
+        if LocalPlayer.Character then applyGodMode(LocalPlayer.Character) end
+        _G.GodModeCharAdded = LocalPlayer.CharacterAdded:Connect(applyGodMode)
+    else
+        if GodModeConnection then GodModeConnection:Disconnect() end
+        if _G.GodModeCharAdded then _G.GodModeCharAdded:Disconnect() end
+        if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("Humanoid") then
+            LocalPlayer.Character.Humanoid.Health = 100
+        end
+    end
+end)
+
